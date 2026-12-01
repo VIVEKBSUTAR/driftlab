@@ -6,14 +6,14 @@ RUN npm ci --ignore-scripts
 COPY frontend/ ./
 RUN npm run build
 
-FROM python:3.13-slim AS wheel
+FROM python:3.15-slim AS wheel
 WORKDIR /build
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 COPY --from=frontend /build/frontend/dist ./src/driftlab/api/static
 RUN python -m pip wheel --no-deps --wheel-dir /wheels .
 
-FROM python:3.13-slim AS runtime
+FROM python:3.15-slim AS runtime
 ARG VCS_REF=unknown
 LABEL org.opencontainers.image.source="https://github.com/VIVEKBSUTAR/driftlab" \
       org.opencontainers.image.revision=$VCS_REF \
