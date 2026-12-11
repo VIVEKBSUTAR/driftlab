@@ -142,3 +142,12 @@ The owner authorized cleanup of the 17 existing Dependabot proposals (PRs #1–#
 Dependabot now checks all four ecosystems monthly, groups all routine updates per ecosystem and caps routine open PRs at one per ecosystem (up to four total). Major upgrades remain reviewable proposals within those groups; no auto-merge or ignore rule is introduced. Separate wildcard security groups are prepared without imposing the routine cadence/limit on security updates. GitHub currently reports security alerts disabled for this repository; this cleanup does not enable them or claim vulnerability coverage. The existing CI advisory checks remain in place.
 
 Enable GitHub automatic deletion of merged PR branches. Closed unmerged branches still require explicit cleanup, as performed for the old backlog. The configuration must be committed on the default branch to take effect; only this maintenance configuration and decision log change on main. Future grouped PRs may appear after Dependabot processes the new configuration.
+
+
+## Dependabot security alerts and grouped fixes — 11 December 2026
+
+At the owner's request, enabled repository vulnerability alerts (including the dependency graph) and Dependabot automated security fixes. Verified the vulnerability-alert endpoint succeeds and automated-security-fixes reports enabled=true, paused=false. This supersedes the disabled-alert status recorded during the preceding cleanup.
+
+The committed wildcard security groups remain separate from routine version-update groups for each configured ecosystem. Security fixes are event-driven and require review/CI; they are not delayed until the monthly routine-update check, auto-merged, or suppressed by the one-routine-PR-per-ecosystem limit. Grouping reduces PR noise, but is not a guaranteed global branch/PR cap: supported ecosystems, available fixes and resolver compatibility determine what Dependabot can produce. Automatic deletion of merged branches remains enabled. No advisory is dismissed or severity excluded to reduce noise.
+
+The first post-enablement API query returned zero open Dependabot alerts and zero open PRs. GitHub processes the dependency graph and alerts asynchronously, so this initial result is not a completed vulnerability audit or a guarantee of future findings. Existing CI vulnerability checks remain independent. No application code, dependency locks, release tags or package version changed.

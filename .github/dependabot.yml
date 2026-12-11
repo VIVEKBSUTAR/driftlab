@@ -1,6 +1,6 @@
 version: 2
 # Routine updates stay grouped and require review; no automatic merging.
-# Security groups apply only when Dependabot security updates are enabled.
+# Security updates use separate groups and are not delayed by the monthly schedule.
 updates:
   - package-ecosystem: npm
     directory: /frontend
