@@ -13,7 +13,7 @@ classifiers = ["Programming Language :: Python :: 3", "Topic :: Scientific/Engin
 dependencies = [
   "fastapi>=0.100,<1", "sqlalchemy>=2,<3", "pydantic>=2,<3",
   "numpy>=1.24,<3", "scipy>=1.10,<2", "statsmodels>=0.14,<1",
-  "typer>=0.9,<1", "requests>=2.31,<3", "uvicorn>=0.20,<1", "filelock>=3.16,<5"
+  "typer>=0.9,<1", "requests>=2.31,<3", "uvicorn>=0.20,<1", "filelock>=4.4.2,<5"
 ]
 
 [project.scripts]
