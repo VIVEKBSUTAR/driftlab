@@ -32,7 +32,7 @@ driftlab version
 driftlab serve
 ```
 
-[Install DriftLab from PyPI](https://pypi.org/project/driftlab/). The wheel includes the dashboard; Node and a source checkout are not required. Ollama and downloaded model weights are needed only for real inference.
+[DriftLab 0.3.0 is available on PyPI](https://pypi.org/project/driftlab/0.3.0/). The wheel includes the dashboard; Node and a source checkout are not required. Ollama and downloaded model weights are needed only for real inference.
 
 For source development, also install Node **22.22.2+, 24.15+, or 26.x** and npm:
 
@@ -60,7 +60,7 @@ pip install dist/release/driftlab-0.3.0-py3-none-any.whl
 driftlab serve
 ```
 
-The wheel includes the compiled dashboard and runs without a checkout or Node. The source archive includes development and deployment files. SHA-256 checksums are generated in `dist/release/SHA256SUMS`. Version **0.2.1 was published to PyPI on 1 December 2026** through the protected trusted-publisher workflow. Both public distribution hashes match the reviewed CI artifact. See the [publishing runbook](docs/PUBLISHING.md), [account setup reference](docs/PYPI_QUICKSTART.md), and [78-point production review](docs/PRODUCTION_REVIEW.md).
+The wheel includes the compiled dashboard and runs without a checkout or Node. The source archive includes development and deployment files. SHA-256 checksums are generated in `dist/release/SHA256SUMS`. Version **0.3.0 was published to PyPI on 11 December 2026** through the protected trusted-publisher workflow. Both public distribution hashes match the reviewed CI artifact. See the [publishing runbook](docs/PUBLISHING.md), [account setup reference](docs/PYPI_QUICKSTART.md), and [78-point production review](docs/PRODUCTION_REVIEW.md).
 
 ## Python API
 

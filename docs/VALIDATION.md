@@ -84,3 +84,10 @@ A new Python 3.14 virtual environment installed the public package and resolved 
 The integration of Arjun4590/driftlab-remidiation through efdd3b7 preserves our filelock 4.4.2 security fix and adds schema-4 comparison jobs, portable recovery, independent task/role seed streams, conservative equivalence checks, and the themed dashboard. Local checks passed 90 Python tests (one optional embedding test skipped), 14 frontend tests, TypeScript/Vite, Ruff and Bandit. Current runtime and frontend audits found no known advisories. Browser verification recorded 320 synthetic generations and a queued comparison in a disposable workspace; this adds no real-model benchmark evidence.
 
 The historical pilot table above remains a record of the historical implementation. New comparisons apply an additional bounded prompt interval for equivalence and reject mixed real/synthetic evidence. A former within-margin result is not automatically validated under the new decision method. Back up existing workspaces before opening them with schema 4; the original research database was not migrated during integration. Published PyPI 0.2.1 remains the earlier release.
+
+
+## PyPI 0.3.0 publication completed
+
+The authorized protected publication run 48846438424 succeeded for source 04b172ef1d3a7087525164dc158d606b50555863/tag v0.3.0, promoting artifact 16557125865 from successful seven-job CI run 48846132594 without rebuilding. Both public PyPI distribution hashes exactly match the reviewed wheel and source archive. Existing 0.2.1 files and tags remain intact.
+
+A fresh Python 3.14 virtual environment outside the checkout ran unpinned pip install driftlab against public PyPI with no cache and selected 0.3.0. pip check and driftlab version passed. The installed SDK produced 320 synthetic generations; the installed localhost API served its bundled dashboard/theme code/font, exposed stored evidence, and completed a durable comparison job with a saved high-risk-regression result and bounded-equivalence details. The temporary server was stopped. This is functional release verification, not a new model-quality study or an operator deployment/load audit.
