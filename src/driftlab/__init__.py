@@ -1,6 +1,6 @@
 """DriftLab: reproducible, risk-aware behavioral drift evaluation."""
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 
 
 # Lazy public imports keep importing statistics independent of application infrastructure.

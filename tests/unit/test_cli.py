@@ -12,7 +12,7 @@ runner = CliRunner()
 def test_cli_version():
     result = runner.invoke(app, ["version"])
     assert result.exit_code == 0
-    assert "DriftLab v0.2.1" in result.stdout
+    assert "DriftLab v0.3.0" in result.stdout
 
 
 def test_cli_run_and_compare(tmp_path: Path):

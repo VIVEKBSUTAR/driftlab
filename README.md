@@ -1,8 +1,9 @@
 # DriftLab
 
-The source on `main` includes newer recovery, comparison, and dashboard improvements
-than the published PyPI 0.2.1 release. Install from this repository to use those
-changes; `pip install driftlab` installs the published release.
+Version **0.3.0** includes the themed dashboard, durable comparison jobs,
+stronger evidence recovery, conservative equivalence decisions, and the updated
+filelock security requirement. Back up existing workspaces before upgrading:
+schema 4 is additive, but downgrade requires restoring the pre-upgrade backup.
 
 **Measure whether an LLM update changes the behavior your application depends on.**
 
@@ -19,7 +20,7 @@ DriftLab is a Python package, command-line tool, and web dashboard for repeatabl
 - Inspect live API-backed metrics, individual outputs, model identities, token-limit warnings, and downloadable reports in the dashboard.
 - Operate one authenticated workspace with secure browser sessions, bearer-token API access, explicit resource limits, health probes, and consistent backups.
 
-The supported deployment is **one trusted team, one workspace, one host, one server process and one worker**, using local SQLite and local disk. Version 0.2.1 does not provide tenant isolation, per-user permissions, distributed workers, or a high-availability service. Read the [deployment boundaries](docs/DEPLOYMENT.md) before exposing it to a network.
+The supported deployment is **one trusted team, one workspace, one host, one server process and one worker**, using local SQLite and local disk. DriftLab does not provide tenant isolation, per-user permissions, distributed workers, or a high-availability service. Read the [deployment boundaries](docs/DEPLOYMENT.md) before exposing it to a network.
 
 ## Getting started
 
@@ -31,7 +32,7 @@ driftlab version
 driftlab serve
 ```
 
-[DriftLab 0.2.1 is available on PyPI](https://pypi.org/project/driftlab/0.2.1/). The wheel includes the dashboard; Node and a source checkout are not required. Ollama and downloaded model weights are needed only for real inference.
+[Install DriftLab from PyPI](https://pypi.org/project/driftlab/). The wheel includes the dashboard; Node and a source checkout are not required. Ollama and downloaded model weights are needed only for real inference.
 
 For source development, also install Node **22.22.2+, 24.15+, or 26.x** and npm:
 
@@ -55,7 +56,7 @@ For frontend development, run `npm run dev --prefix frontend` alongside the API 
 ```bash
 python scripts/build_release.py
 python scripts/verify_release.py
-pip install dist/release/driftlab-0.2.1-py3-none-any.whl
+pip install dist/release/driftlab-0.3.0-py3-none-any.whl
 driftlab serve
 ```
 
@@ -113,6 +114,8 @@ Prepared benchmark JSONL files in `data/benchmarks/` appear in the dashboard. Se
 5. Assess statistical evidence against practical risk margins and estimated baseline-repeat variability.
 
 Outcomes distinguish meaningful drift, high-risk regression, low-impact change, equivalence, insufficient data, and inconclusive evidence. Confidence levels default to 95% for low/medium, 99% for high, and 99.5% for critical risk. Minimum prompt and repeat counts apply to each group. Policies can be configured in [`deploy/policies.json`](deploy/policies.json); the effective configuration is saved with comparisons.
+
+New comparisons require a conservative bounded prompt interval in addition to the bootstrap interval before establishing practical equivalence. Historical saved verdicts retain their original decision method.
 
 Default margins are illustrative choices, **not validated safety standards**. A nonsignificant result does not establish equivalence. A `block` recommendation is an input to human deployment review; DriftLab does not approve or control deployments. Independence assumptions, dataset coverage, grading validity, inference backend behavior, and sample size limit every conclusion.
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "driftlab"
-version = "0.2.1"
+version = "0.3.0"
 description = "Reproducible, risk-aware statistical evaluation of LLM behavioral drift."
 readme = "README.md"
 requires-python = ">=3.11,<3.15"

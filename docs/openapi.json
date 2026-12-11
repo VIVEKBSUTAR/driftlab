@@ -3,7 +3,7 @@
   "info": {
     "title": "DriftLab API",
     "description": "Single-workspace behavioral drift evaluation. Server deployments require Bearer authentication or a workspace session.",
-    "version": "0.2.1"
+    "version": "0.3.0"
   },
   "paths": {
     "/livez": {

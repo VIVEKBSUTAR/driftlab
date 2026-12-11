@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0
+
+- Added persistent background comparison jobs, restart recovery, filtered run discovery, and browser retry-key retention. The synchronous comparison endpoint remains available.
+- Simplified dashboard navigation and advanced controls; added persistent light/dark themes, bundled Inter Variable fonts, and readable evidence views.
+- Improved backup portability for custom artifact locations, restored-evidence validation, durable score reuse, and admission coordination.
+- Introduced task-identity/role seed streams for new runs, full-context synthetic references, mixed real/synthetic comparison rejection, and conservative bounded-interval equivalence checks with explicit design limitations.
+- Raised filelock to >=4.4.2,<5 and synchronized hash-pinned runtime dependencies.
+- Added regression coverage for comparison queues, statistical safeguards, seed streams, and browser storage/retry behavior.
+
+### Upgrade notes
+
+- Back up existing workspaces before upgrade. Schema 4 adds comparison_jobs while retaining existing evidence; rollback requires the pre-upgrade backup.
+- Small-sample comparisons that previously met equivalence may now be inconclusive. Historical results retain their recorded method; this release does not add a new real-model study.
+- Python 3.11–3.14 remains supported. The wheel includes the frontend; Node and Ollama are unnecessary for synthetic evaluations. Real inference still requires a configured backend and model weights.
+
 ## 0.2.1
 
 - Added persistent idempotency keys for runs/comparisons (required in HTTP server mode), conflict detection and concurrent replay/restart tests. New run/comparison IDs use full UUIDs; schema 3 adds nullable key/digest fields and uniqueness indexes.
