@@ -1,5 +1,9 @@
 # DriftLab
 
+The source on `main` includes newer recovery, comparison, and dashboard improvements
+than the published PyPI 0.2.1 release. Install from this repository to use those
+changes; `pip install driftlab` installs the published release.
+
 **Measure whether an LLM update changes the behavior your application depends on.**
 
 DriftLab is a Python package, command-line tool, and web dashboard for repeatable, risk-aware LLM evaluation. It compares baseline and candidate outputs on the same tasks, separates sampling variability from behavioral change, and preserves the evidence behind each recommendation.

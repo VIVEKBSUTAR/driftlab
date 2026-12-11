@@ -4,7 +4,7 @@ from sqlalchemy import text, inspect
 from filelock import FileLock
 from driftlab.store.models import Base
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def upgrade_schema(engine, workspace):

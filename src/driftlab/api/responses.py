@@ -19,6 +19,7 @@ class RunSummary(BaseModel):
     model_provenance: dict[str, Any] | None = None
     generation: dict[str, Any] | None = None
     seed: int | None = None
+    seed_scheme: str | None = None
     metrics: list[str] | None = None
     error: str | None = None
 

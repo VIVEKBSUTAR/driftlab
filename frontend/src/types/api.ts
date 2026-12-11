@@ -72,6 +72,8 @@ export type Verdict = {
         confidence_level: number;
         alpha: number;
         noise_source: string;
+        equivalence_interval?: [number, number];
+        equivalence_method?: string;
     };
 };
 export type Comparison = {

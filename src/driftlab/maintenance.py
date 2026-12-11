@@ -11,6 +11,7 @@ import stat
 import tempfile
 import zipfile
 from dataclasses import asdict
+from contextlib import closing
 from filelock import FileLock
 from driftlab import __version__
 
@@ -21,6 +22,20 @@ def file_hash(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             checksum.update(chunk)
     return checksum.hexdigest()
+
+
+def run_artifacts(connection, workspace):
+    """Resolve evidence from the snapshot, including caller-selected output locations."""
+    for run_id, value, status in connection.execute("SELECT id,jsonl_path,status FROM runs"):
+        if not value:
+            raise ValueError(f"Run {run_id} has no artifact path")
+        path = (workspace / value).resolve()
+        if not path.is_relative_to(workspace):
+            raise ValueError(f"Run {run_id} has artifacts outside the workspace")
+        manifest = path.with_suffix(".manifest.json")
+        if not manifest.is_file() or (status == "completed" and not path.is_file()):
+            raise ValueError(f"Run {run_id} is missing required evidence")
+        yield run_id, path
 
 
 def backup_workspace(lab, destination):
@@ -38,28 +53,32 @@ def backup_workspace(lab, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with (
         FileLock(str(lab.workspace / ".execution.lock"), timeout=0),
+        FileLock(str(lab.workspace / ".enqueue.lock"), timeout=10),
         tempfile.TemporaryDirectory(prefix="driftlab-backup-") as temp,
     ):
         root = Path(temp)
         database = root / "driftlab.db"
+        sources = {"driftlab.db": database}
         with (
-            sqlite3.connect(lab.engine.url.database) as source,
-            sqlite3.connect(database) as target,
+            closing(sqlite3.connect(lab.engine.url.database)) as source,
+            closing(sqlite3.connect(database)) as target,
         ):
             source.backup(target)
-            for run_id, value in target.execute("SELECT id,jsonl_path FROM runs"):
-                if value and Path(value).is_absolute():
-                    original = Path(value).resolve()
-                    if not original.is_relative_to(lab.workspace):
-                        raise ValueError(
-                            "Run artifacts outside the workspace cannot be included in a portable backup"
-                        )
-                    target.execute(
-                        "UPDATE runs SET jsonl_path=? WHERE id=?",
-                        (str(original.relative_to(lab.workspace)), run_id),
-                    )
+            target.execute("PRAGMA journal_mode=DELETE")
+            for run_id, path in run_artifacts(target, lab.workspace):
+                target.execute(
+                    "UPDATE runs SET jsonl_path=? WHERE id=?",
+                    (str(path.relative_to(lab.workspace)), run_id),
+                )
+                for artifact in (
+                    path,
+                    path.with_suffix(".manifest.json"),
+                    path.with_suffix(".error.txt"),
+                    Path(str(path) + ".scores.jsonl"),
+                ):
+                    if artifact.is_file():
+                        sources[artifact.relative_to(lab.workspace).as_posix()] = artifact
             target.commit()
-        sources = {"driftlab.db": database}
         for name in ("runs", "benchmarks", "study"):
             for path in (lab.workspace / "data" / name).rglob("*"):
                 if path.is_symlink():
@@ -95,6 +114,19 @@ def backup_workspace(lab, destination):
         finally:
             temporary.unlink(missing_ok=True)
     return destination
+
+
+def repair_legacy_artifact_paths(connection, workspace):
+    """Relocate old default, absolute paths when the archive contains matching manifests."""
+    for run_id, value in connection.execute("SELECT id,jsonl_path FROM runs").fetchall():
+        if value and Path(value).is_absolute():
+            name = Path(value).name
+            relative = Path("data", "runs", name)
+            manifest = (workspace / relative).with_suffix(".manifest.json")
+            if manifest.is_file() and json.loads(manifest.read_text()).get("run_id") == run_id:
+                connection.execute(
+                    "UPDATE runs SET jsonl_path=? WHERE id=?", (str(relative), run_id)
+                )
 
 
 def restore_workspace(archive_path, destination, max_bytes=10 * 1024**3):
@@ -151,10 +183,14 @@ def restore_workspace(archive_path, destination, max_bytes=10 * 1024**3):
                     os.fsync(target.fileno())
                 if path.stat().st_size != record["bytes"] or file_hash(path) != record["sha256"]:
                     raise ValueError("Backup content failed checksum verification")
-            with sqlite3.connect(f"file:{staging / 'driftlab.db'}?mode=ro", uri=True) as connection:
+            with closing(sqlite3.connect(staging / "driftlab.db")) as connection:
+                connection.execute("PRAGMA journal_mode=DELETE")
+                repair_legacy_artifact_paths(connection, staging)
                 if connection.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                     raise ValueError("Backup database failed integrity check")
                 if connection.execute("PRAGMA foreign_key_check").fetchone():
                     raise ValueError("Backup database has invalid references")
+                list(run_artifacts(connection, staging))
+                connection.commit()
             os.replace(staging, destination)
     return destination

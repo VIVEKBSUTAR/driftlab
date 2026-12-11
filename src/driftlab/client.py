@@ -139,7 +139,12 @@ class DriftLab:
         builtin_mock = adapter is None and model == "mock"
         if adapter is None:
             if model == "mock":
-                refs = {t.prompt: t.expected_output or "{}" for t in task_items}
+                refs = {
+                    (t.prompt, t.system_prompt): t.expected_output
+                    if t.expected_output is not None
+                    else "{}"
+                    for t in task_items
+                }
                 adapter = SyntheticAdapter(refs, mock_profile)
             else:
                 adapter = OllamaAdapter(model, base_url=self.ollama_url)
@@ -167,7 +172,8 @@ class DriftLab:
             "tasks": [asdict(t) for t in task_items],
             "metrics": metrics,
             "repeats": repeats,
-            "seed_scheme": "numpy-seed-sequence-v2",
+            "seed_scheme": "numpy-task-role-v3",
+            "scorer_revision": "builtin-v1",
             "seed": seed,
             "generation": generation.model_dump(),
             "synthetic": synthetic,
@@ -241,12 +247,17 @@ class DriftLab:
                 record.status = "running"
                 jsonl_path = str(self.artifact_path(record.jsonl_path))
             try:
+                if manifest.get("scorer_revision", "builtin-v1") != "builtin-v1":
+                    raise ValueError("Run requires a different scoring revision")
                 runner = BenchmarkRunner(
                     adapter,
                     repeats=manifest["repeats"],
                     metric_names=manifest["metrics"],
                     generation_config=GenerationConfig(**manifest["generation"]),
                     seed_base=manifest["seed"],
+                    seed_stream=manifest["run_type"]
+                    if manifest.get("seed_scheme") == "numpy-task-role-v3"
+                    else None,
                 )
                 result = runner.run(
                     [TaskItem(**t) for t in manifest["tasks"]],
@@ -282,7 +293,8 @@ class DriftLab:
 
     def run(self, **kwargs):
         """Execute and persist a benchmark, returning a RunnerResult."""
-        prepared = self.prepare_run(**kwargs)
+        with FileLock(str(self.workspace / ".enqueue.lock"), timeout=10):
+            prepared = self.prepare_run(**kwargs)
         try:
             return self.execute_run(prepared)
         except Timeout:
@@ -296,12 +308,24 @@ class DriftLab:
                 )
             raise
 
-    def list_runs(self, limit=100, offset=0):
+    def list_runs(self, limit=100, offset=0, *, search="", status=None, run_type=None):
         with get_db(self.sessions) as session:
+            query = session.query(Run).options(
+                selectinload(Run.model_snapshot), selectinload(Run.dataset_version)
+            )
+            if search:
+                query = query.filter(
+                    Run.id.icontains(search, autoescape=True)
+                    | Run.model_snapshot.has(
+                        ModelSnapshot.identifier.icontains(search, autoescape=True)
+                    )
+                )
+            if status:
+                query = query.filter(Run.status == status)
+            if run_type:
+                query = query.filter(Run.run_type == run_type)
             records = (
-                session.query(Run)
-                .options(selectinload(Run.model_snapshot), selectinload(Run.dataset_version))
-                .order_by(Run.created_at.desc(), Run.id.desc())
+                query.order_by(Run.created_at.desc(), Run.id.desc())
                 .offset(offset)
                 .limit(limit)
                 .all()
@@ -324,7 +348,15 @@ class DriftLab:
         manifest = json.loads(Path(path).read_text(encoding="utf-8"))
         return {
             key: manifest.get(key)
-            for key in ("generation", "seed", "metrics", "model", "synthetic", "repeats")
+            for key in (
+                "generation",
+                "seed",
+                "seed_scheme",
+                "metrics",
+                "model",
+                "synthetic",
+                "repeats",
+            )
         } | {"task_count": len(manifest.get("tasks", []))}
 
     def _run_record(self, r, observation_count=None):
@@ -361,6 +393,7 @@ class DriftLab:
             model_provenance=manifest.get("model", {}),
             generation=manifest.get("generation", {}),
             seed=manifest.get("seed"),
+            seed_scheme=manifest.get("seed_scheme"),
             metrics=manifest.get("metrics", []),
             error=error_path.read_text() if error_path and error_path.exists() else None,
         )
@@ -521,6 +554,30 @@ class DriftLab:
                 raise ValueError(
                     "Runs must contain the same prompt content, risk tiers, and metrics. Re-run both with the same dataset."
                 )
+            baseline_design, candidate_design = (
+                self._run_record(baseline),
+                self._run_record(candidate),
+            )
+            if baseline_design["synthetic"] != candidate_design["synthetic"]:
+                raise ValueError("Comparison requires two synthetic runs or two real runs")
+            limitations = []
+            if baseline_design["generation"] != candidate_design["generation"]:
+                limitations.append(
+                    "Generation settings differ; the measured effect includes configuration changes."
+                )
+            if baseline_design["seed"] == candidate_design["seed"] and any(
+                r["seed_scheme"] != "numpy-task-role-v3"
+                for r in (baseline_design, candidate_design)
+            ):
+                limitations.append(
+                    "Legacy seed reuse may pair observations; rerun with independent streams."
+                )
+            minimum_alpha = min(self.policies[risk].alpha for _, _, risk in b)
+            resolution_limited = len(b) / (n_permutations + 1) >= minimum_alpha
+            if resolution_limited:
+                limitations.append(
+                    "The permutation budget cannot resolve the strictest Holm threshold."
+                )
             raw = []
             for key in sorted(b):
                 category, metric, risk = key
@@ -563,11 +620,42 @@ class DriftLab:
                     v.category,
                     v.metric_id,
                 )
+                # Each prompt's observed difference lies in [-width, width].
+                # A bounded cluster interval retains sampling uncertainty even for tied observations.
+                width = 2.0 if v.metric_id == "embedding_similarity" else 1.0
+                count = v.details["n_prompts"]
+                radius = width * np.sqrt(2 * np.log(2 / policy.alpha) / count)
+                equivalence_interval = [
+                    max(-width, v.estimate - radius),
+                    min(width, v.estimate + radius),
+                ]
+                if final.status in {
+                    "no_meaningful_drift",
+                    "statistically_detected_low_impact",
+                } and (
+                    equivalence_interval[0] < -policy.margin
+                    or equivalence_interval[1] > policy.margin
+                ):
+                    final.status = "insufficient_evidence"
+                    final.explanation = (
+                        "The bounded prompt interval does not establish practical equivalence."
+                    )
+                if (
+                    any(message.startswith("Legacy seed reuse") for message in limitations)
+                    and final.status != "insufficient_data"
+                ):
+                    final.status = "insufficient_evidence"
+                    final.explanation = (
+                        "Legacy seed reuse requires a new run with independent streams."
+                    )
                 final.p_value, final.details = (
                     v.p_value,
                     {
                         **v.details,
                         "correction": "Holm",
+                        "equivalence_interval": equivalence_interval,
+                        "equivalence_method": "bounded independent prompt means",
+                        "permutation_resolution_limited": resolution_limited,
                         "noise_source": "manual"
                         if noise_floor is not None
                         else "baseline repeat bootstrap",
@@ -603,7 +691,8 @@ class DriftLab:
                 "block"
                 if "high_risk_regression" in statuses
                 else "review"
-                if statuses - {"no_meaningful_drift", "statistically_detected_low_impact"}
+                if limitations
+                or statuses - {"no_meaningful_drift", "statistically_detected_low_impact"}
                 else "within_policy"
             )
             result = dict(
@@ -619,11 +708,13 @@ class DriftLab:
                     "n_permutations": n_permutations,
                     "correction": "Holm",
                     "noise_floor": noise_floor,
+                    "decision_revision": "bounded-equivalence-v1",
+                    "limitations": limitations,
                     "policies": {k: asdict(v) for k, v in self.policies.items()},
                     "driftlab": __version__,
                 },
-                baseline=self._run_record(baseline),
-                candidate=self._run_record(candidate),
+                baseline=baseline_design,
+                candidate=candidate_design,
             )
             session.add(
                 Comparison(

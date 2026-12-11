@@ -57,3 +57,9 @@ There is no automatic downgrade migration. To roll back, stop the new process an
 Rotate the workspace key by changing its private source and restarting; all existing signed sessions become invalid. Logout clears the browser cookie; a copied cookie remains valid until expiry or key rotation. TLS and access controls must protect every hop exposed to untrusted networks. The shared secret has full workspace privileges; use a separate service or future identity integration if individual authorization is required.
 
 Audit dependencies regularly with `npm audit --prefix frontend` and `pip-audit -r requirements.lock --no-deps --disable-pip`. Advisory-free at one point in time is not a guarantee against future vulnerabilities. Optional embedding dependencies require their own audit and model provisioning. Keep host OS, container base images, proxy and inference server patched. See [SECURITY.md](../SECURITY.md) for private reporting.
+
+## Verifying restored evidence
+
+Run a restore drill with the original workspace unavailable. Download a restored raw artifact and manifest, resume a pending job on the restored workspace, and create a new comparison. A restored history row alone only verifies the SQLite snapshot. Older archives can relocate default artifact paths if the matching manifests are present. If the archive lacks artifacts from a custom output directory, recover those files from the original workspace before making a new backup.
+
+The dashboard submits comparisons to `POST /api/comparison-jobs`. Poll `GET /api/comparison-jobs/{job_id}` for the terminal status and use its comparison ID to retrieve saved evidence. A restart requeues interrupted comparisons and reuses committed results. The synchronous `POST /api/compare` remains available.

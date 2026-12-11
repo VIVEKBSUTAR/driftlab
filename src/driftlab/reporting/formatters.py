@@ -87,6 +87,9 @@ def format_drift_markdown_report(
         lines.append(
             f"- **Adjusted p-value**: {v.p_adjusted:.4g} (alpha={v.details.get('alpha', 'default')})"
         )
+        if "equivalence_interval" in v.details:
+            low, high = v.details["equivalence_interval"]
+            lines.append(f"- **Conservative Equivalence Interval**: [{low:+.4f}, {high:+.4f}]")
         lines.append(f"- **Equivalence Margin**: ±{v.margin:.4f}")
         lines.append(f"- **Noise Floor**: {v.noise_floor:.4f}")
         lines.append("")

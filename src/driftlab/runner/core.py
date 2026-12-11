@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Union
 import numpy as np
 from sqlalchemy.orm import Session
 
+from driftlab.fingerprint import hash_object
 from driftlab.adapters.base import ModelAdapter, GenerationConfig
 from driftlab.metrics.functions import compute_metric, METRIC_REGISTRY
 from driftlab.store.jsonl import (
@@ -66,6 +67,7 @@ class BenchmarkRunner:
         generation_config: Optional[GenerationConfig] = None,
         metric_names: Optional[List[str]] = None,
         seed_base: int = 42,
+        seed_stream: str | None = None,
     ) -> None:
         if repeats < 1:
             raise ValueError("repeats must be positive")
@@ -77,6 +79,7 @@ class BenchmarkRunner:
         self.generation_config = generation_config or GenerationConfig()
         self.metric_names = metric_names or ["exact_match"]
         self.seed_base = seed_base
+        self.seed_stream = seed_stream
 
     def run(
         self,
@@ -96,7 +99,7 @@ class BenchmarkRunner:
         }
         observations_count = 0
         cached = {}
-        scored_keys = set()
+        cached_scores = {}
         if resume:
             recover_tail(Path(jsonl_path_str))
             recover_tail(Path(jsonl_path_str + ".scores.jsonl"))
@@ -105,20 +108,40 @@ class BenchmarkRunner:
                 if key in cached or record["run_id"] != run_id:
                     raise ValueError("Duplicate or mismatched raw evidence; refusing to resume")
                 cached[key] = record
-            scored_keys = {
-                (r["task_id"], r["repeat_index"])
-                for r in read_observation_records(jsonl_path_str + ".scores.jsonl")
-            }
+            for record in read_observation_records(jsonl_path_str + ".scores.jsonl"):
+                key = (record["task_id"], record["repeat_index"])
+                if (
+                    key in cached_scores
+                    or key not in cached
+                    or {k: v for k, v in record.items() if k != "scores"} != cached[key]
+                    or set(record.get("scores", {})) != set(self.metric_names)
+                    or not all(np.isfinite(value) for value in record["scores"].values())
+                ):
+                    raise ValueError("Invalid stored scores; refusing to resume")
+                cached_scores[key] = record["scores"]
 
+        if (
+            cached_scores
+            and len(cached_scores) < len(tasks) * self.repeats
+            and "embedding_similarity" in self.metric_names
+        ):
+            raise ValueError(
+                "Cannot continue partially scored embedding evidence without a pinned scorer"
+            )
         for task_idx, task in enumerate(tasks):
+            task_entropy = (
+                int(hash_object([self.seed_stream, task.id]), 16)
+                if self.seed_stream is not None
+                else task_idx
+            )
             for repeat_idx in range(self.repeats):
                 # Derive deterministic seed per repeat
                 if check_control:
                     check_control()
                 repeat_seed = int(
-                    np.random.SeedSequence([self.seed_base, task_idx, repeat_idx]).generate_state(
-                        1, dtype=np.uint64
-                    )[0]
+                    np.random.SeedSequence(
+                        [self.seed_base, task_entropy, repeat_idx]
+                    ).generate_state(1, dtype=np.uint64)[0]
                 ) & ((1 << 63) - 1)
                 config_with_seed = GenerationConfig(
                     temperature=self.generation_config.temperature,
@@ -177,28 +200,29 @@ class BenchmarkRunner:
 
                 if error:
                     raise RuntimeError(f"Generation failed for {task.task_key}: {error}")
-                scores = {}
-                for metric_name in self.metric_names:
-                    val = compute_metric(
-                        metric_name=metric_name,
-                        prediction=text,
-                        reference=task.expected_output,
-                        answer_type=task.output_spec.get("answer_type")
-                        if task.output_spec
-                        else None,
-                        required_keys=task.output_spec.get("required_keys")
-                        if task.output_spec
-                        else None,
-                    )
-                    if not np.isfinite(val):
-                        raise ValueError(f"Non-finite score from {metric_name}")
-                    metric_values[task.id][metric_name].append(val)
-                    scores[metric_name] = val
-                # Raw output was already flushed; scoring errors cannot erase it.
-                if key not in scored_keys:
+                scores = cached_scores.get(key)
+                if scores is None:
+                    scores = {}
+                    for metric_name in self.metric_names:
+                        val = compute_metric(
+                            metric_name=metric_name,
+                            prediction=text,
+                            reference=task.expected_output,
+                            answer_type=task.output_spec.get("answer_type")
+                            if task.output_spec
+                            else None,
+                            required_keys=task.output_spec.get("required_keys")
+                            if task.output_spec
+                            else None,
+                        )
+                        if not np.isfinite(val):
+                            raise ValueError(f"Non-finite score from {metric_name}")
+                        scores[metric_name] = val
                     append_observation_record(
                         str(jsonl_path_str) + ".scores.jsonl", {**record, "scores": scores}
                     )
+                for metric_name, value in scores.items():
+                    metric_values[task.id][metric_name].append(value)
 
         # Compute prompt-level aggregates (mean and std across repeats)
         aggregates: Dict[str, Dict[str, Dict[str, float]]] = {}
@@ -283,6 +307,5 @@ class BenchmarkRunner:
         if run_record:
             run_record.status = "completed"
             run_record.completed_at = datetime.now(timezone.utc)
-            run_record.jsonl_path = jsonl_path
 
         db_session.flush()

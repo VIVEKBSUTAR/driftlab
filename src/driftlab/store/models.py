@@ -232,3 +232,17 @@ class RunJob(Base):
     created_at = Column(DateTime, default=utcnow, nullable=False)
     started_at = Column(DateTime, nullable=True)
     completed_at = Column(DateTime, nullable=True)
+
+
+class ComparisonJob(Base):
+    """Persistent submission and outcome for a queued comparison."""
+
+    __tablename__ = "comparison_jobs"
+    id = Column(String, primary_key=True, default=generate_uuid)
+    payload = Column(JSON, nullable=False)
+    request_digest = Column(String, nullable=False)
+    idempotency_key = Column(String, nullable=False, unique=True)
+    status = Column(String, nullable=False, default="queued", index=True)
+    comparison_id = Column(String, ForeignKey("comparisons.id"), nullable=True)
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)

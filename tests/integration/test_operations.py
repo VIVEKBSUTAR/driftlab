@@ -469,3 +469,99 @@ def test_rejected_requests_are_logged_with_actual_status(api, caplog):
         assert client.get("/api/runs", headers={"Host": "attacker.example"}).status_code == 400
     records = [r for r in caplog.records if r.name == "driftlab.http"]
     assert len(records) == 1 and records[0].status == 400
+
+
+def test_restored_custom_and_default_artifacts_are_independent(tmp_path):
+    workspace = tmp_path / "source"
+    with TestClient(create_app(Settings(workspace=workspace, worker_enabled=False))) as http:
+        lab = http.app.state.lab
+        options = dict(tasks=task_records(10), repeats=3, metrics=["exact_match"])
+        baseline = lab.run(**options, output=workspace / "custom" / "baseline.jsonl")
+        candidate = lab.run(**options, run_type="candidate")
+        archive = backup_workspace(lab, tmp_path / "backup.zip")
+    workspace.rename(tmp_path / "disconnected")
+    restored = restore_workspace(archive, tmp_path / "restored")
+    with TestClient(
+        create_app(Settings(workspace=restored, worker_enabled=False)),
+        base_url="http://localhost",
+        client=("127.0.0.1", 1000),
+    ) as http:
+        for run in (baseline, candidate):
+            for artifact in ("manifest", "raw", "scores"):
+                assert http.get(f"/api/runs/{run.run_id}/artifacts/{artifact}").status_code == 200
+        payload = dict(
+            baseline_run_id=baseline.run_id,
+            candidate_run_id=candidate.run_id,
+            n_resamples=100,
+            n_permutations=100,
+        )
+        headers = {"Idempotency-Key": "queued-restore-check"}
+        submitted = http.post("/api/comparison-jobs", json=payload, headers=headers)
+        assert submitted.status_code == 202
+        job = submitted.json()
+        assert http.app.state.queue.run_once()
+        completed = http.get(f"/api/comparison-jobs/{job['id']}").json()
+        assert completed["status"] == "completed"
+        assert http.post("/api/comparison-jobs", json=payload, headers=headers).json() == completed
+        assert http.get(f"/api/comparisons/{completed['comparison_id']}").status_code == 200
+
+
+def test_resume_reuses_scored_records(tmp_path, monkeypatch):
+    from driftlab.runner import core
+    from driftlab.runner.control import WorkerStopping
+    from driftlab.store.jsonl import read_observation_records
+
+    lab = DriftLab(tmp_path)
+    queue = JobQueue(lab)
+    run_id = queue.enqueue(tasks=task_records(1), repeats=2, metrics=["exact_match"])
+    calls = iter([1.0])
+
+    def scorer(*args, **kwargs):
+        try:
+            return next(calls)
+        except StopIteration as exc:
+            raise WorkerStopping("simulated restart") from exc
+
+    try:
+        monkeypatch.setattr(core, "compute_metric", scorer)
+        assert queue.run_once()
+        assert lab.get_run(run_id)["status"] == "pending"
+        monkeypatch.setattr(core, "compute_metric", lambda **kwargs: 0.0)
+        assert queue.run_once()
+        run = lab.get_run(run_id)
+        assert run["status"] == "completed"
+        sidecar = read_observation_records(
+            str(lab.artifact_path(run["jsonl_path"])) + ".scores.jsonl"
+        )
+        assert [obs["scores"]["exact_match"] for obs in sidecar] == [1.0, 0.0]
+        assert [obs["scores"] for obs in run["observations"]] == [obs["scores"] for obs in sidecar]
+    finally:
+        lab.close()
+
+
+def test_comparison_jobs_replay_recover_and_report_failures(tmp_path):
+    from driftlab.idempotency import IdempotencyConflict
+    from driftlab.jobs import QueueFull
+    from driftlab.store.models import ComparisonJob
+
+    lab = DriftLab(tmp_path)
+    try:
+        queue = JobQueue(lab, max_pending=1)
+        payload = dict(baseline_run_id="missing-baseline", candidate_run_id="missing-candidate")
+        job_id = queue.enqueue_comparison(payload, "comparison-recovery")
+        assert queue.enqueue_comparison(payload, "comparison-recovery") == job_id
+        with pytest.raises(IdempotencyConflict):
+            queue.enqueue_comparison({**payload, "seed": 91}, "comparison-recovery")
+        with pytest.raises(QueueFull):
+            queue.enqueue_comparison(payload, "another-comparison")
+        with get_db(lab.sessions) as session:
+            session.get(ComparisonJob, job_id).status = "running"
+        queue.recover()
+        assert queue.comparison_job(job_id)["status"] == "queued"
+        assert queue.run_once()
+        failed = queue.comparison_job(job_id)
+        assert failed["status"] == "failed" and failed["comparison_id"] is None
+        assert "not found" in failed["error"]
+        assert queue.enqueue_comparison(payload, "comparison-recovery") == job_id
+    finally:
+        lab.close()

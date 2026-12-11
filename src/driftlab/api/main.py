@@ -91,7 +91,7 @@ def create_app(settings: Settings | None = None):
         lab = DriftLab(
             settings.workspace, ollama_url=settings.ollama_url, policy_file=settings.policy_file
         )
-        queue = JobQueue(lab, settings.max_pending_jobs)
+        queue = JobQueue(lab, settings.max_pending_jobs, comparison_lock)
         app.state.lab, app.state.queue = lab, queue
         try:
             if settings.worker_enabled:
@@ -298,8 +298,17 @@ def create_app(settings: Settings | None = None):
         }
 
     @app.get("/runs", response_model=list[RunSummary])
-    def runs(limit: int = Query(default=100, ge=1, le=1000), offset: int = Query(default=0, ge=0)):
-        return [public_record(r) for r in lab().list_runs(limit, offset)]
+    def runs(
+        limit: int = Query(default=100, ge=1, le=1000),
+        offset: int = Query(default=0, ge=0),
+        search: str = Query(default="", max_length=200),
+        status: Literal["pending", "running", "completed", "failed", "cancelled"] | None = None,
+        run_type: Literal["baseline", "candidate"] | None = None,
+    ):
+        return [
+            public_record(r)
+            for r in lab().list_runs(limit, offset, search=search, status=status, run_type=run_type)
+        ]
 
     @app.get("/runs/{run_id}", response_model=RunDetailResponse)
     def run_detail(
@@ -396,6 +405,24 @@ def create_app(settings: Settings | None = None):
             raise translate(exc) from exc
         finally:
             comparison_lock.release()
+
+    @app.post("/comparison-jobs", status_code=202)
+    def enqueue_comparison(
+        payload: CompareRequest, idempotency_key: str | None = Header(default=None, max_length=128)
+    ):
+        key = operation_key(idempotency_key)
+        try:
+            job_id = app.state.queue.enqueue_comparison(payload.model_dump(), key)
+            return app.state.queue.comparison_job(job_id)
+        except Exception as exc:
+            raise translate(exc) from exc
+
+    @app.get("/comparison-jobs/{job_id}")
+    def comparison_job(job_id: str):
+        try:
+            return app.state.queue.comparison_job(job_id)
+        except Exception as exc:
+            raise translate(exc) from exc
 
     @app.get("/comparisons", response_model=list[ComparisonResponse])
     def comparisons(
