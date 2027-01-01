@@ -21,7 +21,7 @@ driftlab = "driftlab.cli.main:app"
 
 [project.optional-dependencies]
 embeddings = ["sentence-transformers>=2.2,<7"]
-dev = ["pytest>=7,<10", "httpx>=0.24,<1", "setuptools>=77", "ruff>=0.9,<1", "pip-audit>=2.9,<3", "pip>=25.3,<27", "twine>=6.2,<7", "bandit>=1.8,<2", "build>=1.3,<2"]
+dev = ["pytest>=7,<10", "httpx>=0.24,<1", "setuptools>=77", "ruff>=0.9,<1", "pip-audit>=2.9,<3", "pip>=25.3,<27", "twine>=6.2,<8", "bandit>=1.8,<2", "build>=1.3,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
